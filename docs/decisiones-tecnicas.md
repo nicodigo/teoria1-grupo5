@@ -32,15 +32,17 @@ Si algo cambia, actualizar este archivo y la tabla del README.
    Requests encajan con el flujo de ramas elegido.
 4. **JDK 17** — LTS con soporte vigente; `release 17` en el compilador hace que
    el resultado sea el mismo compile quien compile (incluso con JDK 21/25 local).
-5. **Código JFlex generado en build** — la fuente de verdad es `Lexico.flex`;
-   `Lexico.java` vive en `target/` (gitignored). Evita diffs ruidosos y
-   conflictos de merge sobre código generado.
+5. **Código generado en build** — la fuente de verdad es `Lexico.flex` y
+   `Sintactico.cup`; `Lexico.java`, `Parser.java` y `sym.java` viven en `target/`
+   (gitignored). Evita diffs ruidosos y conflictos de merge sobre código generado.
 6. **Empaquetado: maven-shade-plugin** — un solo JAR ejecutable con
    `Main-Class: unlu.teoi.grupo5.main.Main`; entregable directo de la consigna.
-7. **Paquetes por capa** (`lexer`, `gui`, `symboltable`, `main`) — simple y
-   suficiente para el tamaño del TP; organizar por feature sería sobre-ingeniería.
-8. **Ubicación de entregables mixta** — `Lexico.flex` junto al código (lo
-   procesa el build); `prueba.txt` y `ts.txt` en `docs/entrega1/` (documentos).
+7. **Paquetes por capa** (`lexer`, `parser`, `gui`, `tablasimbolos`, `main`) —
+   simple y suficiente para el tamaño del TP; organizar por feature sería
+   sobre-ingeniería.
+8. **Ubicación de entregables mixta** — `Lexico.flex` y `Sintactico.cup` junto al
+   código (los procesa el build); `prueba.txt`, `prueba_errores.txt` y `ts.txt` en
+   `docs/entregaN/` (documentos y salidas).
 9. **Testing: JUnit 5** — estándar actual; surefire 3.x lo detecta solo.
 10. **Ramas: main + develop** — `main` protegida y solo con merges en entregas;
     `develop` de integración continua; features por tema/integrante.
@@ -52,32 +54,70 @@ Si algo cambia, actualizar este archivo y la tabla del README.
     `Sintactico.cup` (nombre exigido por la consigna) y vive en `src/main/cup/`.
 12. **Integración lexer↔parser con `%cup`** — `Lexico.flex` compila en modo
     CUP: devuelve `java_cup.runtime.Symbol` y usa la interfaz `sym` generada
-    por CUP (`%cupsym unlu.teoi.grupo5.parser.sym`). Se hace desde el kickstart
-    para no reescribir las reglas léxicas en la entrega 2, cuando ya estén
-    completas.
+    por CUP (`%cupsym unlu.teoi.grupo5.parser.sym`).
+
+## Decisiones de la entrega 2
+
+13. **Toda la lógica del parser vive en `Sintactico.cup`** — el paquete
+    `src/main/java/.../parser/` queda vacío a propósito. Estado (`private
+    TablaSimbolos tablaSimbolos`, constructor con scanner + tabla) y helpers
+    semánticos van en el bloque `parser code`; las acciones de las producciones
+    invocan helpers expuestos en `action code`. Evita una capa de clases Java que
+    solo reenviaría llamadas.
+14. **Tabla de símbolos compartida e inyectada** — `Ide` crea una `TablaSimbolos`
+    por compilación y se la pasa al `AnalizadorLexico` y al `Parser`. Así la
+    tabla refleja exactamente lo que produce esa compilación, sin estado
+    estático entre ejecuciones.
+15. **El tipo se asigna por posición en la declaración** — el léxico no conoce
+    tipos: inserta los `ID` sin tipo. `declaracion` arma dos listas paralelas
+    (nombres y tipos) y `procesarDeclaracion` asigna cada tipo a su variable.
+    La longitud distinta de ambas listas es un error sintáctico de la gramática
+    (la forma `[vars] ::= [tipos]` se reduce solo cuando coinciden).
+16. **`SUMAIMPAR` es un `factor`** — devuelve un valor, así que la gramática lo
+    ubica en `factor` y puede componerse en expresiones y comparaciones
+    (`a ::= SUMAIMPAR(2;[1,3]) + 1;`). Es una corrección indicada por las
+    profesoras sobre el texto original de la consigna.
+17. **La gramática valida la forma; no evalúa** — el cálculo de la suma, el
+    aviso "No puede realizarse la operación" y el mensaje "La lista está vacía"
+    son comportamiento de la función `SUMAIMPAR`, no de la gramática, y quedan
+    fuera del alcance del analizador sintáctico. Se validan solo las condiciones
+    que la consigna enuncia como parte del constructor: forma
+    `SUMAIMPAR(cte_entera; [lista])`, pivot mayor o igual a 1 y lista de
+    constantes enteras positivas (la lista vacía se acepta).
+18. **Errores por excepción, no por código de retorno** — `syntax_error`
+    informa, `unrecovered_syntax_error` aborta con `Exception`, y las
+    validaciones semánticas lanzan `RuntimeException` con el prefijo
+    `Error semantico: `. El léxico hace lo mismo con `java.lang.Error`. `Ide`
+    clasifica esos tres tipos para mostrar `[ERROR LEXICO]`, `[ERROR SEMANTICO]`
+    o `[ERROR SINTACTICO]`, y corta la compilación en el primer error.
+19. **`ts.txt` se genera, no se versiona** — la app escribe
+    `docs/entrega2/ts.txt` después de una compilación exitosa, con el formato de
+    `TablaSimbolosWriter`. Está gitignored para no versionar una salida que
+    cambia con cada compilación; se adjunta al entregar.
+20. **Tests por regla de la consigna** — `SintacticoTest` y `SemanticoTest`
+    enumeran los casos aceptados y rechazados de la consigna (129 tests en
+    total). No se verifican los textos de los mensajes, solo si el programa se
+    acepta o se rechaza; un error léxico inesperado en un caso sintáctico o
+    semántico se reporta como fallo del test (indica que el caso está mal
+    armado).
 
 ## Decisiones operativas
 
 - **Maven Wrapper incluido** — todo el equipo usa la misma versión de Maven sin
   instalarla; imprescindible con "varios IDEs".
 - **CI automático** — `./mvnw -B verify` en push/PR a `main` y `develop`
-  (genera lexer + compila + tests), con Temurin 17.
+  (genera lexer y parser + compila + tests), con Temurin 17.
 - **Coordenadas Maven** — `groupId: unlu.teoi.grupo5`, `artifactId: teoi-grupo5`.
 
-## Diferencias puntuales con el resumen de la conversación previa
+## Aclaraciones sobre el texto de la consigna
 
-- **`maven.compiler.release=17` en lugar de `source`/`target`**: es el
-  reemplazo moderno; fija también el API level, de modo que compilar con un JDK
-  más nuevo no puede colar accidentalmente APIs de JDK 21+ que romperían el CI
-  (que corre con JDK 17 exacto).
-- **Maven Wrapper `only-script` (3.3.4) sin `maven-wrapper.jar`**: modo oficial
-  del wrapper moderno; el script descarga Maven directamente y no se versiona
-  ningún binario en el repo. Misma experiencia de uso (`./mvnw`).
-- **Nombre del repo GitHub**: el repo ya existe como `teoria1-grupo5` (remote
-  configurado) y coincide con la carpeta local; se mantiene ese nombre. Las
-  coordenadas Maven (`unlu.teoi.grupo5:teoi-grupo5`) quedan como se acordó.
-- **Versiones concretas**: se pinnean versiones estables compatibles con JDK 17
-  (tabla de arriba); cambiarlas es editar una línea en el `pom.xml`.
+- **Asignación `::=` y `==`** — el léxico implementado (confirmado como correcto
+  en la primera entrega) usa `::=` para asignar y reconoce `==` como operador
+  relacional. Donde el texto de la consigna muestra otros símbolos, prevalece el
+  léxico.
+- **Formato de bloques y terminadores** — la consigna deja libre el formato de
+  `IF`/`WHILE`; se eligieron llaves y `;` al final de asignaciones y `WRITE`,
+  coherente con los ejemplos del enunciado.
 
 ## Pendientes manuales (GitHub, una sola vez)
 

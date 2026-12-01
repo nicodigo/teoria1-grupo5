@@ -22,9 +22,30 @@ import unlu.teoi.grupo5.tablasimbolos.Tipo;
 
 parser code
 {:
-    public void syntax_error(Symbol s){
-        System.out.println("Error en la linea " + (s.left + 1) + " columna " + (s.right + 1)
-            + ". " + s + " no reconocido. valor " + s.value );
+    public void syntax_error(Symbol s) {
+        List<Integer> esperadosIds = expected_token_ids();
+        if (esperadosIds.isEmpty()) {
+            esperadosIds = expected_token_ids(); // workaround de CUP 0.11b
+        }
+
+        List<String> esperados = new ArrayList<>();
+        for (Integer id : esperadosIds) {
+            esperados.add(symbl_name_from_id(id));
+        }
+
+        String recibidoToken = symbl_name_from_id(s.sym);
+        String recibidoValor = (s.value != null) ? " ('" + s.value + "')" : "";
+
+        if (esperados.isEmpty()) {
+            System.out.println("Error sintactico en la linea " + (s.left + 1)
+                + ", columna " + (s.right + 1)
+                + ": token inesperado " + recibidoToken + recibidoValor + ".");
+        } else {
+            System.out.println("Error sintactico en la linea " + (s.left + 1)
+                + ", columna " + (s.right + 1)
+                + ": se esperaba " + esperados
+                + " y se recibio " + recibidoToken + recibidoValor + ".");
+        }
     }
 
     public void unrecovered_syntax_error(Symbol s) throws java.lang.Exception {
@@ -71,10 +92,6 @@ action code
     }
 
     public void procesarDeclaracion(java.util.List nombres, java.util.List tipos) {
-        if (nombres.size() != tipos.size()) {
-            throw new RuntimeException("Error sintactico: la declaracion tiene " + nombres.size()
-                + " variables pero " + tipos.size() + " tipos");
-        }
         for (int i = 0; i < nombres.size(); i++) {
             String nombreVar = (String) nombres.get(i);
             validarNoDeclarada(nombreVar);
@@ -146,7 +163,7 @@ terminal String ID, CTE_STRING, CTE_E, CTE_F;
 /* No terminal inicial */
 non terminal programa, seccion_declaracion, seccion_programa;
 non terminal lista_declaraciones, declaracion;
-non terminal java.util.List lista_nombres, lista_tipos;
+non terminal java.util.List lista_decl;
 non terminal Tipo tipo;
 non terminal lista_sentencias, sentencia, asignacion, salida, seleccion, iteracion;
 non terminal expresion, termino, factor;
@@ -173,23 +190,33 @@ lista_declaraciones ::=
     ;
 
 declaracion ::=
-      CORCHETEA lista_nombres:ns CORCHETEC ASIGNACION CORCHETEA lista_tipos:ts CORCHETEC
-        {: System.out.println("declaracion -> CORCHETEA lista_nombres CORCHETEC ASIGNACION CORCHETEA lista_tipos CORCHETEC");
-           procesarDeclaracion(ns, ts); :}
+      CORCHETEA lista_decl:ld CORCHETEC
+        {: System.out.println("declaracion -> CORCHETEA lista_decl CORCHETEC");
+           java.util.List par = (java.util.List) ld;
+           java.util.List nombres = (java.util.List) par.get(0);
+           java.util.List tipos = (java.util.List) par.get(1);
+           procesarDeclaracion(nombres, tipos); :}
     ;
 
-lista_nombres ::=
-      lista_nombres:n COMA ID:id
-        {: n.add(id); RESULT = n; :}
-    | ID:id
-        {: RESULT = new ArrayList(); ((java.util.List) RESULT).add(id); :}
-    ;
-
-lista_tipos ::=
-      lista_tipos:t COMA tipo:tp
-        {: t.add(tp); RESULT = t; :}
-    | tipo:tp
-        {: RESULT = new ArrayList(); ((java.util.List) RESULT).add(tp); :}
+lista_decl ::=
+      ID:id CORCHETEC ASIGNACION CORCHETEA tipo:t
+        {: System.out.println("lista_decl -> ID CORCHETEC ASIGNACION CORCHETEA tipo");
+           java.util.List nombres = new ArrayList();
+           java.util.List tipos = new ArrayList();
+           nombres.add(id);
+           tipos.add(t);
+           java.util.List par = new ArrayList();
+           par.add(nombres);
+           par.add(tipos);
+           RESULT = par; :}
+    | ID:id COMA lista_decl:ld COMA tipo:t
+        {: System.out.println("lista_decl -> ID COMA lista_decl COMA tipo");
+           java.util.List par = (java.util.List) ld;
+           java.util.List nombres = (java.util.List) par.get(0);
+           java.util.List tipos = (java.util.List) par.get(1);
+           nombres.add(0, id);
+           tipos.add(t);
+           RESULT = par; :}
     ;
 
 tipo ::=
@@ -326,7 +353,6 @@ sumaimpar ::=
 
 lista_constantes ::=
       /* lambda */
-        {: System.out.println("lista_constantes -> lambda"); :}
     | lista_enteros
         {: System.out.println("lista_constantes -> lista_enteros"); :}
     ;

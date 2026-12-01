@@ -136,8 +136,7 @@ class TablaSimbolosTest {
                 + "    WRITE 1;\n"
                 + "ENDPROGRAM.SECTION\n";
 
-        RuntimeException ex = assertThrows(RuntimeException.class, () -> parsear(fuente));
-        assertTrue(ex.getMessage().contains("la declaracion tiene 2 variables pero 1 tipos"));
+        assertThrows(Exception.class, () -> parsear(fuente));
     }
 
     @Test

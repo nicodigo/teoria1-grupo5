@@ -3,53 +3,121 @@
 Trabajo Práctico **Compilador** — Teoría de la Computación I (UNLu, 2026), **Grupo 5**.
 Tema especial asignado: **SUMAIMPAR**.
 
-> Estado actual: **kickstart de la entrega 1** (8/10/26). El proyecto compila,
-> genera el analizador léxico, corre tests y empaqueta un JAR ejecutable, pero
-> **no contiene la lógica del TP**: eso se escribe a mano de acá en adelante.
-> La infraestructura del analizador sintáctico (JAVA CUP) ya está configurada
-> para la entrega 2 (23/11/26): el pipeline compila, falta escribir la gramática.
+> Estado actual: **entregas 1 y 2 implementadas**.
 
-- **Integrantes**: Abril Nadia Babino, Naiara Agustina Collazo, Nicolás Guillermo Huici.
+- **Integrantes**: Abril Babino, Naiara Collazo, Nicolás Huici.
 
 - **Consigna**: [`Consigna.md`](Consigna.md)
 
-## Tecnologías y versiones
+## Entregas
 
-| Componente | Tecnología | Versión |
-|---|---|---|
-| Lenguaje | Java (JDK) | **17** (LTS; el build fija `release 17`) |
-| Build | Maven (vía Maven Wrapper, no requiere instalación) | 3.9.14 (wrapper 3.3.4, modo `only-script`) |
-| Generador de lexer | JFlex (`jflex-maven-plugin`) | 1.9.1 |
-| Generador de parser | JAVA CUP (`cup-maven-plugin`) | 11b-20160615-3 |
-| Runtime de CUP | `java-cup-runtime` | 11b-20160615-3 |
-| GUI | Swing (`java.desktop`, incluida en el JDK) | incluida en JDK 17 |
-| Testing | JUnit 5 (Jupiter) | 5.11.3 |
-| Runner de tests | `maven-surefire-plugin` | 3.5.2 |
-| Empaquetado | `maven-shade-plugin` (JAR ejecutable) | 3.5.0 |
-| Compilación | `maven-compiler-plugin` | 3.13.0 |
-| Fuentes generadas | `build-helper-maven-plugin` | 3.6.0 |
-| CI | GitHub Actions (`actions/checkout@v4`, `actions/setup-java@v4` + Temurin 17) | — |
-| Hosting Git | GitHub | — |
+- **Entrega 1** (8/10/26): `Lexico.flex`, `prueba.txt`, `prueba_errores.txt`
+  (`docs/entrega1/`), código fuente y JAR ejecutable. Analizador lexicográfico con
+  validación de constantes y detección de errores léxicos.
+- **Entrega 2** (23/11/26): `Sintactico.cup` (JAVA CUP) con la gramática completa y
+  las validaciones semánticas, `prueba.txt` y `prueba_errores.txt`
+  (`docs/entrega2/`), tabla de símbolos con tipos y JAR ejecutable.
 
-Justificación de cada elección: [`docs/decisiones-tecnicas.md`](docs/decisiones-tecnicas.md).
 
 ## Requisitos
 
-- JDK 17 o superior (recomendado Temurin 17; el CI usa exactamente esa).
-- Git.
+- JDK 17 o superior
 - Maven **no** hace falta instalarlo: `./mvnw` lo descarga solo la primera vez.
 - Internet únicamente en el primer build.
 
 ## Cómo correrlo
 
 ```bash
-./mvnw verify    # genera el lexer (JFlex), compila y corre los tests
+./mvnw verify    # genera lexer y parser, compila y corre los tests
 ./mvnw package   # igual que verify + empaqueta el JAR ejecutable
 java -jar target/teoi-grupo5-1.0-SNAPSHOT.jar
 ```
 
 En Windows: `mvnw.cmd verify`. Guía detallada (IDEs, CI, flujo Git):
 [`docs/ejecucion.md`](docs/ejecucion.md).
+
+La aplicación abre el IDE del compilador: se puede escribir código en el editor,
+cargar/guardar un archivo, compilar y ver en la consola el trazado de reglas
+sintácticas, los errores (léxicos, sintácticos o semánticos) y la tabla de
+símbolos. Al compilar sin errores, la tabla se guarda automáticamente en
+`docs/entrega2/ts.txt`.
+
+## Arquitectura (resumen)
+
+- **`lexer`**: la especificación `Lexico.flex` y
+  `AnalizadorLexico`, el adaptador que implementa `java_cup.runtime.Scanner` y
+  registra cada símbolo en la tabla. `Lexico.java` se genera en `target/` en cada
+  build y no se versiona.
+- **`parser`**: la especificación `Sintactico.cup`, que incluye
+  la gramática y las acciones semánticas. `Parser.java` y `sym.java` se generan en
+  `target/` en cada build y no se versionan.
+- **`gui`**: interfaz Swing — editor de código, botones de cargar/guardar/compilar,
+  y panel de salida con el trazado de reglas, errores y la tabla de símbolos.
+- **`tablasimbolos`**: tabla de símbolos (columnas NOMBRE/TOKEN/TIPO/VALOR/LONG
+  según consigna) con inserción, consulta y asignación de tipo.
+- **`main`**: `Main`, el punto de entrada que instancia la GUI.
+
+## Lenguaje y gramática
+
+El analizador sintáctico cubre todos los temas comunes de la consigna más el tema
+especial del grupo.
+
+| Constructo | Forma aceptada |
+|---|---|
+| Asignación | `id ::= expresión;` y `id ::= "cte string";` |
+| Expresiones | `+ - * /` con precedencia y paréntesis |
+| Salida | `WRITE cte_string;`, `WRITE cte_num;`, `WRITE id;` |
+| Selección | `IF (condición) { … }` y `IF (condición) { … } ELSE { … }` |
+| Iteración | `WHILE (condición) { … }` |
+| Condiciones | `expresión op expresión`, con un único `AND` u `OR` entre dos comparaciones |
+| Declaraciones | `DECLARE.SECTION` … `ENDDECLARE.SECTION` con `[vars] ::= [tipos]` |
+| Programa | `PROGRAM.SECTION` … `ENDPROGRAM.SECTION` (después de las declaraciones) |
+| Tema especial | `id ::= SUMAIMPAR(cte_entera; [lista])` |
+
+`SUMAIMPAR` es un factor: devuelve un valor, por lo que puede usarse en
+expresiones y comparaciones (`a ::= SUMAIMPAR(2;[1,3]) + 1;`). La gramática
+reconoce y valida la forma del constructor; el cálculo de la suma y los mensajes
+de resultado son comportamiento de la función, no de la gramática.
+
+Ejemplo mínimo:
+
+```
+DECLARE.SECTION
+    [a, b] ::= [INT, INT]
+    [s] ::= [STRING]
+ENDDECLARE.SECTION
+PROGRAM.SECTION
+    a ::= 1;
+    s ::= "hola";
+    b ::= SUMAIMPAR(2; [1, 2, 3, 4]);
+    WRITE b;
+ENDPROGRAM.SECTION
+```
+
+## Validaciones semánticas
+
+Las acciones de `Sintactico.cup` verifican, además de la sintaxis:
+
+- **Declaración**: cada variable recibe el tipo que le corresponde por posición en
+  `[vars] ::= [tipos]`; una variable no puede declararse dos veces.
+- **Uso**: toda variable usada (asignación, expresión, `WRITE`, condición) debe
+  estar declarada.
+- **Tipos**: una variable numérica no acepta un `STRING`; una variable `STRING`
+  solo acepta una constante string; las operaciones aritméticas y `WRITE` exigen
+  variables numéricas.
+- **Tema especial**: el pivot de `SUMAIMPAR` debe ser mayor o igual a 1 y la lista
+  solo admite constantes enteras positivas.
+
+## Testing
+
+`./mvnw verify` corre la suite JUnit 5 completa (**129 tests**, todos en verde):
+
+| Clase | Tests | Alcance |
+|---|---|---|
+| `LexicoTest` | 23 | tokens, constantes (16/32 bits, 30 caracteres), comentarios, errores léxicos |
+| `SintacticoTest` | 61 | producciones de la consigna: casos aceptados y rechazados |
+| `SemanticoTest` | 28 | tipos, declaración/uso de variables, validaciones de SUMAIMPAR |
+| `TablaSimbolosTest` | 17 | inserción, tipo por posición, formato de `ts.txt`, integración lexer↔parser |
 
 ## Estructura del repositorio
 
@@ -61,20 +129,28 @@ teoria1-grupo5/
 │   ├── arquitectura.md              # qué hace cada componente
 │   ├── decisiones-tecnicas.md       # decisiones + versiones, con justificación
 │   ├── ejecucion.md                 # cómo correr: comandos, IDEs, CI, Git
-│   └── entrega1/                    # entregables de la 1ra entrega
+│   ├── entrega1/                    # entregables de la 1ra entrega
+│   │   ├── prueba.txt
+│   │   ├── prueba_errores.txt
+│   │   └── COMPILADOR-Grupo5.pdf
+│   └── entrega2/                    # entregables de la 2da entrega
 │       ├── prueba.txt
-│       └── ts.txt
+│       ├── prueba_errores.txt
+│       └── ts.txt                   # generado por la app (no versionado)
 ├── src/
 │   ├── main/
 │   │   ├── java/unlu/teoi/grupo5/
-│   │   │   ├── gui/                 # interfaz Swing (JTextArea, botones, salida)
-│   │   │   ├── lexer/               # soporte del analizador léxico
+│   │   │   ├── gui/                 # IDE Swing (Ide, EditorPanel, ConsolaPanel)
+│   │   │   ├── lexer/               # AnalizadorLexico (adaptador JFlex ↔ CUP)
 │   │   │   ├── main/Main.java       # punto de entrada
-│   │   │   ├── parser/              # soporte del analizador sintáctico
-│   │   │   └── symboltable/         # tabla de símbolos
+│   │   │   ├── parser/              # soporte del parser (vacío: todo va en el .cup)
+│   │   │   └── tablasimbolos/       # TablaSimbolos, EntradaTS, Tipo, writer
 │   │   ├── cup/Sintactico.cup       # especificación sintáctica (lo que se edita)
 │   │   └── jflex/Lexico.flex        # especificación léxica (lo que se edita)
-│   └── test/java/unlu/teoi/grupo5/lexer/LexicoTest.java
+│   └── test/java/unlu/teoi/grupo5/
+│       ├── lexer/LexicoTest.java
+│       ├── parser/                  # SintacticoTest, SemanticoTest, SoporteParser
+│       └── tablasimbolos/TablaSimbolosTest.java
 ├── Consigna.md
 ├── .gitignore
 ├── mvnw / mvnw.cmd
@@ -82,32 +158,3 @@ teoria1-grupo5/
 └── README.md
 ```
 
-## Arquitectura (resumen)
-
-- **`lexer`**: la especificación `Lexico.flex` (fuente de verdad) y el soporte
-  del lexer. `Lexico.java` se genera en `target/` en cada build y no se versiona.
-- **`parser`**: la especificación `Sintactico.cup` (fuente de verdad) y el
-  soporte del analizador sintáctico. `Parser.java` y `sym.java` se generan en
-  `target/` en cada build y no se versionan.
-- **`gui`**: interfaz Swing — cuadro de texto para el código, botones de
-  cargar/compilar, panel de salida con tokens y errores.
-- **`symboltable`**: tabla de símbolos (columnas NOMBRE/TOKEN/TIPO/VALOR/LONG
-  según consigna) con inserción y consulta.
-- **`main`**: `Main`, el punto de entrada que instancia la GUI.
-
-Detalle: [`docs/arquitectura.md`](docs/arquitectura.md).
-
-## Flujo Git
-
-- `main`: protegida; solo recibe merges desde `develop` en fechas de entrega
-  (**8/10/26** y **23/11/26**).
-- `develop`: integración continua del equipo; siempre en verde.
-- Ramas `feature/<tema>` → Pull Request → `develop`.
-
-## Entregas
-
-- **Entrega 1** (8/10/26): `Lexico.flex`, `prueba.txt` y `ts.txt`
-  (`docs/entrega1/`), código fuente y JAR ejecutable (generado on-demand con
-  `./mvnw package`).
-- **Entrega 2** (23/11/26): `Sintactico.cup` (JAVA CUP) — el esqueleto y el
-  pipeline ya están configurados; falta escribir la gramática.

@@ -6,9 +6,14 @@ import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.FlowLayout;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.OutputStream;
+import java.io.PrintStream;
 import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 
 import javax.swing.BorderFactory;
@@ -22,10 +27,9 @@ import javax.swing.UIManager;
 import javax.swing.border.LineBorder;
 import javax.swing.border.TitledBorder;
 
-import java_cup.runtime.Symbol;
 import unlu.teoi.grupo5.lexer.AnalizadorLexico;
 import unlu.teoi.grupo5.lexer.Lexico;
-import unlu.teoi.grupo5.parser.sym;
+import unlu.teoi.grupo5.parser.Parser;
 import unlu.teoi.grupo5.tablasimbolos.TablaSimbolos;
 import unlu.teoi.grupo5.tablasimbolos.TablaSimbolosWriter;
 
@@ -35,6 +39,9 @@ public class Ide extends JFrame {
     private static final Color COLOR_BOTON_HOVER = new Color(28, 151, 234);
     private static final Font FUENTE_BOTON = new Font("Segoe UI", Font.BOLD, 14);
 
+    /** Carpeta de entregables de la entrega vigente (se escribe ts.txt ahi). */
+    private static final Path DIRECTORIO_ENTREGA = Paths.get("docs", "entrega2");
+
     private EditorPanel editor;
     private ConsolaPanel consola;
     private JButton btnCompilar;
@@ -43,6 +50,7 @@ public class Ide extends JFrame {
     private JButton btnGuardar;
     private JLabel statusBar;
     private AnalizadorLexico analizadorLexico;
+    private Parser parserSintactico;
 
     public Ide() {
         setTitle("Compilador - Grupo 5");
@@ -227,27 +235,22 @@ public class Ide extends JFrame {
         this.statusBar.setText(" Estado: Compilando...");
         String codigo = this.editor.getText();
 
-        this.analizadorLexico = new AnalizadorLexico();
-        Lexico lexer = new Lexico(new StringReader(codigo));
-        Symbol symbol;
+        // Una tabla por compilacion: la comparten el lexico (registra simbolos)
+        // y el parser (asigna el TIPO al reducir DECLARE.SECTION).
+        TablaSimbolos tablaSimbolos = new TablaSimbolos();
+        this.analizadorLexico = new AnalizadorLexico(new Lexico(new StringReader(codigo)), tablaSimbolos);
+        this.parserSintactico = new Parser(this.analizadorLexico, tablaSimbolos);
 
-        this.consola.append("--- TOKENS RECONOCIDOS ---\n");
+        PrintStream salidaOriginal = System.out;
+        PrintStream salidaConsola = new PrintStream(new ConsolaOutputStream(), true, StandardCharsets.UTF_8);
+        System.setOut(salidaConsola);
 
+        this.consola.append("--- ANALISIS SINTACTICO ---\n");
+        boolean exito = true;
         try {
-            while (true) {
-                symbol = lexer.next_token();
-                if (symbol.sym == sym.EOF) {
-                    break;
-                }
-                if (symbol.sym == sym.error) {
-                    throw new Error("Token no reconocido en la linea " + (symbol.left + 1));
-                }
-                String valor = (symbol.value != null) ? symbol.value.toString() : "-";
-                this.consola.append(
-                        "Token ID: " + symbol.sym + " | Valor: " + valor + " | Linea: " + (symbol.left + 1) + "\n");
-                this.analizadorLexico.procesarToken(symbol);
-            }
+            this.parserSintactico.parse();
         } catch (Error e) {
+            exito = false;
             this.consola.setColor(new Color(255, 0, 0));
             String msg = e.getMessage();
             if (msg != null && msg.startsWith("Error Lexico: ")) {
@@ -255,11 +258,26 @@ public class Ide extends JFrame {
             }
             this.consola.append("\n[ERROR LEXICO] " + msg + "\n");
             this.statusBar.setText(" Estado: Error Lexico detectado - Compilacion interrumpida");
-            return;
         } catch (Exception e) {
+            exito = false;
             this.consola.setColor(new Color(255, 0, 0));
-            this.consola.append("\n[ERROR SISTEMA] " + e.getMessage() + "\n");
-            this.statusBar.setText(" Estado: Error de Sistema");
+            String msg = e.getMessage() != null ? e.getMessage() : "";
+            if (msg.startsWith("Error semantico: ")) {
+                this.consola.append("\n[ERROR SEMANTICO] " + msg.substring("Error semantico: ".length()) + "\n");
+                this.statusBar.setText(" Estado: Error Semantico detectado - Compilacion interrumpida");
+            } else if (msg.startsWith("Error sintactico: ")) {
+                this.consola.append("\n[ERROR SINTACTICO] " + msg.substring("Error sintactico: ".length()) + "\n");
+                this.statusBar.setText(" Estado: Error Sintactico detectado - Compilacion interrumpida");
+            } else {
+                this.consola.append("\n[ERROR SINTACTICO] " + msg + "\n");
+                this.statusBar.setText(" Estado: Error Sintactico detectado - Compilacion interrumpida");
+            }
+        } finally {
+            salidaConsola.flush();
+            System.setOut(salidaOriginal);
+        }
+
+        if (!exito) {
             return;
         }
 
@@ -271,15 +289,41 @@ public class Ide extends JFrame {
         this.consola.append("\n--- TABLA DE SIMBOLOS ---\n");
         this.consola.append(stringTabla);
 
-        // Autoguardado en docs/entrega1/ts.txt
         try {
-            java.nio.file.Path dirPath = Paths.get("docs", "entrega1");
-            Files.createDirectories(dirPath);
-            Files.write(dirPath.resolve("ts.txt"), stringTabla.getBytes());
-            this.consola.append("\n[INFO] Tabla guardada automaticamente en docs/entrega1/ts.txt\n");
+            Files.createDirectories(DIRECTORIO_ENTREGA);
+            Files.write(DIRECTORIO_ENTREGA.resolve("ts.txt"), stringTabla.getBytes(StandardCharsets.UTF_8));
+            this.consola.append("\n[INFO] Tabla guardada automaticamente en "
+                    + DIRECTORIO_ENTREGA.resolve("ts.txt") + "\n");
         } catch (Exception ex) {
             this.consola.setColor(new Color(255, 0, 0));
-            this.consola.append("\n[ERROR] No se pudo guardar ts.txt en la carpeta docs/entrega1.\n");
+            this.consola.append("\n[ERROR] No se pudo guardar ts.txt en la carpeta " + DIRECTORIO_ENTREGA + ".\n");
+        }
+    }
+
+    private final class ConsolaOutputStream extends OutputStream {
+
+        private final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+
+        @Override
+        public void write(int b) {
+            if (b == '\n') {
+                volcarLinea();
+            } else if (b != '\r') {
+                buffer.write(b);
+            }
+        }
+
+        @Override
+        public void flush() {
+            if (buffer.size() > 0) {
+                volcarLinea();
+            }
+        }
+
+        private void volcarLinea() {
+            String linea = buffer.toString(StandardCharsets.UTF_8);
+            buffer.reset();
+            consola.append(linea + "\n");
         }
     }
 }
